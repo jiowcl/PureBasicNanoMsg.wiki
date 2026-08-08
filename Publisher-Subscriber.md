@@ -5,7 +5,10 @@
 ```purebasic
 EnableExplicit
 
-IncludeFile "../Core/Nanomsg.pbi"
+IncludeFile "../../Core/Enums.pbi"
+IncludeFile "../../Core/NanomsgWrapper.pbi"
+
+UseModule NanomsgWrapper
 
 Global lpszCurrentDir.s = GetCurrentDirectory()
 
@@ -15,46 +18,43 @@ CompilerIf #PB_Compiler_Processor = #PB_Processor_x64
   Global lpszLibNnDll.s = lpszCurrentDir + lpszLibNnDir + "/nanomsg.dll"
   
   SetCurrentDirectory(lpszCurrentDir + lpszLibNnDir)
+CompilerElse
+  CompilerError "Only x64 nanomsg.dll is bundled."
 CompilerEndIf
 
 Global lpszServerAddr.s = "tcp://*:1689"
 
-Global hLibrary.i = NnDllOpen(lpszLibNnDll)
-
-If hLibrary
+If DllOpen(lpszLibNnDll)
   OpenConsole()
   
-  Define Socket.i = NnSocket(hLibrary, #AF_SP, #NN_PUB)
-  Define Rc.i = NnBind(hLibrary, Socket, lpszServerAddr)
+  Define Socket.i = NanomsgSocket::Socket(#AF_SP, #NN_PUB)
+  Define Rc.i = NanomsgSocket::Bind(Socket, lpszServerAddr)
   
-  PrintN("Bind an IP address: " + lpszServerAddr)
+  If Rc < 0
+    PrintN("Bind failed: " + NanomsgRuntime::Strerror(NanomsgRuntime::Errno()))
+  Else
+    PrintN("Bind an IP address: " + lpszServerAddr)
+  EndIf
   
   While 1
-    Define *lpszBuffer = AllocateMemory(32)
     Define lpszTopic.s = "quotes"
+    ; Prefix must match NN_SUB_SUBSCRIBE filter on the subscriber.
     Define lpszMessage.s = lpszTopic + "#Bid:" + Random(9000, 1000) + ",Ask:" + Random(9000, 1000)
     
-    NnRecv(hLibrary, Socket, *lpszBuffer, MemorySize(*lpszBuffer), 0)
+    Rc = NanomsgSocket::SendString(Socket, lpszMessage, Len(lpszMessage), 0)
     
-    Delay(10)
-    
-    Define lpszReturnMessage.s = PeekS(*lpszBuffer, -1, #PB_UTF8)
-    
-    If lpszReturnMessage <> ""
-      PrintN("Received: ")
-      PrintN(lpszReturnMessage)
+    If Rc >= 0
+      PrintN("Published: " + lpszMessage)
     EndIf
     
-    NnSend(hLibrary, Socket, lpszMessage, Len(lpszMessage), 0)
-    
-    FreeMemory(*lpszBuffer)
+    Delay(500)
   Wend
   
-  NnClose(hLibrary, Socket)
+  NanomsgSocket::Close(Socket)
   
   CloseConsole()
   
-  NnDllClose(hLibrary)
+  DllClose()
 EndIf
 ```
 
@@ -63,7 +63,10 @@ EndIf
 ```purebasic
 EnableExplicit
 
-IncludeFile "../Core/Nanomsg.pbi"
+IncludeFile "../../Core/Enums.pbi"
+IncludeFile "../../Core/NanomsgWrapper.pbi"
+
+UseModule NanomsgWrapper
 
 Global lpszCurrentDir.s = GetCurrentDirectory()
 
@@ -73,39 +76,39 @@ CompilerIf #PB_Compiler_Processor = #PB_Processor_x64
   Global lpszLibNnDll.s = lpszCurrentDir + lpszLibNnDir + "/nanomsg.dll"
   
   SetCurrentDirectory(lpszCurrentDir + lpszLibNnDir)
+CompilerElse
+  CompilerError "Only x64 nanomsg.dll is bundled."
 CompilerEndIf
 
 Global lpszServerAddr.s = "tcp://localhost:1689"
 
-Global hLibrary.i = NnDllOpen(lpszLibNnDll)
-
-If hLibrary
+If DllOpen(lpszLibNnDll)
   OpenConsole()
-  
-  Define Socket.i = NnSocket(hLibrary, #AF_SP, #NN_SUB)
-  Define Rc.i = NnConnect(hLibrary, Socket, lpszServerAddr)
+
+  Define Socket.i = NanomsgSocket::Socket(#AF_SP, #NN_SUB)
+  Define Rc.i = NanomsgSocket::Connect(Socket, lpszServerAddr)
   
   Define lpszSubscribe.s = "quotes"
   
-  NnSetsockopt(hLibrary, Socket, #NN_SUB, #NN_SUB_SUBSCRIBE, lpszSubscribe, Len(lpszSubscribe))
+  NanomsgSocket::SetsockoptString(Socket, #NN_SUB, #NN_SUB_SUBSCRIBE, lpszSubscribe)
   
   While 1
-    Define *lpszBuffer = AllocateMemory(32)
+    Define *lpszBuffer = AllocateMemory(256)
+    Define recvRc.i = NanomsgSocket::Recv(Socket, *lpszBuffer, MemorySize(*lpszBuffer), 0)
     
-    NnRecv(hLibrary, Socket, *lpszBuffer, MemorySize(*lpszBuffer), 0)
-    
-    PrintN( PeekS(*lpszBuffer, -1, #PB_UTF8) )
+    ; nn_recv does not append a null terminator; use the returned length.
+    If recvRc >= 0
+      PrintN(PeekS(*lpszBuffer, recvRc, #PB_Ascii))
+    EndIf
     
     FreeMemory(*lpszBuffer)
-    
-    Delay(10)
   Wend   
   
-  NnClose(hLibrary, Socket)
+  NanomsgSocket::Close(Socket)
   
   Input()
   CloseConsole()
   
-  NnDllClose(hLibrary)
+  DllClose()
 EndIf
 ```
